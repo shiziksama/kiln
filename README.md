@@ -242,7 +242,11 @@ time, or the latest result from the reprocessing command below. Confirm it, ente
 number, or mark the image unreadable. Full-frame snapshots have no per-frame
 OCR result and can be labeled manually. Progress is stored in
 `data/ocr-review/reviews.sqlite3`; use the download link to export JSON. The
-archive is indexed at server startup, so restart it to include newly captured
+default queue shows unreviewed frames with missing images or OCR results,
+disagreement with the burst result or the original OCR result, and one example
+from each burst without a final result. Other frames and full snapshots remain
+available in the filters. These heuristics cannot detect every incorrect reading.
+The archive is indexed at server startup, so restart it to include newly captured
 bursts. Use `--archive`, `--database`, or `--port` to override the defaults.
 Keep the archive in place during review: rotation or deletion can remove images.
 These human labels are needed before measuring accuracy or building regression

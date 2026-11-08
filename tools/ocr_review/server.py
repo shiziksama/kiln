@@ -45,6 +45,30 @@ def load_items(root):
     return items, errors
 
 
+def mark_suspicious(items):
+    """Flag frames that need attention, plus one frame per failed burst."""
+    failed_bursts = set()
+    for item in items:
+        reasons = []
+        if item['kind'] == 'frame':
+            attempt = item.get('attempt')
+            value = attempt['value'] if attempt is not None else item['ocr']
+            burst = item['burst_ocr']
+            if not item['image']:
+                reasons.append('Файл кадру відсутній')
+            elif value is None:
+                reasons.append('OCR не визначив число')
+            if value is not None and burst is not None and value != burst:
+                reasons.append('Результат відрізняється від результату серії')
+            if attempt is not None and value is not None and item['ocr'] is not None and value != item['ocr']:
+                reasons.append('Поточний і початковий результати OCR різняться')
+            if burst is None and item['burst'] not in failed_bursts:
+                failed_bursts.add(item['burst'])
+                reasons.append('Серію не вдалося розпізнати: приклад для перевірки')
+        item['reasons'] = reasons
+    return items
+
+
 class ReviewServer(ThreadingHTTPServer):
     def __init__(self, address, archive, database):
         self.archive = archive.resolve()
@@ -80,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             with sqlite3.connect(self.server.database) as db:
                 reviews = {r[0]: {'decision': r[1], 'value': r[2]} for r in db.execute('SELECT id, decision, value FROM reviews')}
                 attempts = {r[0]: {'value': r[1], 'status': r[2]} for r in db.execute('SELECT id, value, status FROM ocr_attempts')}
-            return self.json(200, {'items': [{**item, 'review': reviews.get(item['id']), 'attempt': attempts.get(item['id'])} for item in self.server.items], 'errors': self.server.errors})
+            items = [{**item, 'review': reviews.get(item['id']), 'attempt': attempts.get(item['id'])} for item in self.server.items]
+            return self.json(200, {'items': mark_suspicious(items), 'errors': self.server.errors})
         if parsed.path == '/api/export':
             with sqlite3.connect(self.server.database) as db:
                 reviews = {r[0]: {'decision': r[1], 'value': r[2], 'updated_at': r[3]} for r in db.execute('SELECT id, decision, value, updated_at FROM reviews')}

@@ -122,17 +122,42 @@ def _read_with_tesseract(image: np.ndarray, channel: str | None = None, threshol
         if channel is None and os.getenv("KILN_OCR_CHANNEL", "green") == "green":
             # A lone green-mode reading is weak: prefer a blue result agreed
             # upon by two modes when it is available.
+            for fixed_threshold in (160, 190, 220):
+                green_fixed = _read_with_tesseract(image, channel="green", threshold=fixed_threshold, require_consensus=True)
+                if green_fixed and _parse_number(green_fixed) == value:
+                    return green_fixed
             blue = _read_with_tesseract(image, channel="blue", require_consensus=True)
             if not blue:
                 blue = _read_with_tesseract(image, channel="blue", threshold=220, require_consensus=True)
             if not blue:
                 blue = _read_with_tesseract(image, channel="green", threshold=190, require_consensus=True)
+            if blue and green_fixed and _parse_number(blue) != _parse_number(green_fixed):
+                blue_low = _read_with_tesseract(image, channel="blue", threshold=100, require_consensus=True)
+                if blue_low and _parse_number(blue_low) == _parse_number(green_fixed):
+                    return green_fixed
+            if not blue:
+                green_high = _read_with_tesseract(image, channel="green", threshold=220, require_consensus=True)
+                gray_high = _read_with_tesseract(image, channel="gray", threshold=220, require_consensus=True)
+                if green_high and green_high == gray_high:
+                    blue = green_high
+            if blue and _parse_number(blue) != value:
+                green_fixed = _read_with_tesseract(image, channel="green", threshold=190, require_consensus=True)
+                blue_fixed = _read_with_tesseract(image, channel="blue", threshold=190, require_consensus=True)
+                if green_fixed and green_fixed == blue_fixed:
+                    return green_fixed
             if blue:
                 return blue
         if channel == "blue" and threshold is None:
+            blue_low = _read_with_tesseract(image, channel="blue", threshold=100, require_consensus=True)
+            if blue_low and _parse_number(blue_low) == value:
+                return blue_low
             alternative = _read_with_tesseract(image, channel="blue", threshold=160, require_consensus=True)
             if alternative:
                 return alternative
+            if blue_low and _parse_number(blue_low) != value:
+                gray_low = _read_with_tesseract(image, channel="gray", threshold=100, require_consensus=True)
+                if blue_low == gray_low:
+                    return blue_low
         return texts[value]
     if require_consensus:
         return ""
@@ -145,6 +170,8 @@ def _read_with_tesseract(image: np.ndarray, channel: str | None = None, threshol
                 blue_fixed = _read_with_tesseract(image, channel="blue", threshold=160, require_consensus=True)
                 if not blue_fixed:
                     blue_fixed = _read_with_tesseract(image, channel="blue", threshold=220, require_consensus=True)
+                if not blue_fixed:
+                    blue_fixed = _read_with_tesseract(image, channel="gray", threshold=220, require_consensus=True)
                 if blue_fixed == green:
                     return green
         return blue

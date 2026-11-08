@@ -13,6 +13,23 @@ spec.loader.exec_module(module)
 
 
 class ReviewServerTests(unittest.TestCase):
+    def test_suspicious_frames_and_one_example_per_failed_burst(self):
+        def frame(identifier, burst, value, result, initial=None, image='frame.png'):
+            return {'id': identifier, 'kind': 'frame', 'burst': burst, 'image': image,
+                    'ocr': initial if initial is not None else value,
+                    'attempt': {'value': value, 'status': 'ok'} if value is not None else None,
+                    'burst_ocr': result}
+        items = [frame('normal', 'a', 170, 170), frame('diff', 'a', 174, 170),
+                 frame('changed', 'a', 170, 170, initial=174),
+                 frame('failed-first', 'b', 171, None), frame('failed-second', 'b', 171, None),
+                 frame('missing', 'c', None, 170, image=None),
+                 {'id': 'snapshot', 'kind': 'snapshot'}]
+        module.mark_suspicious(items)
+        self.assertFalse(items[0]['reasons'])
+        self.assertTrue(all(items[i]['reasons'] for i in (1, 2, 3, 5)))
+        self.assertFalse(items[4]['reasons'])
+        self.assertFalse(items[6]['reasons'])
+
     def test_inventory_and_persistent_review(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

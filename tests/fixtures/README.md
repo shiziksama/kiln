@@ -15,6 +15,15 @@ of the following capture:
 - 170 fifth: burst-1794129132182302089, frame 01
 - 171 reviewed: burst-1794129138522691419, frame 07 (OCR returned 174)
 - 171 second: burst-1794129145147419733, frame 03 (OCR returned 174)
+- 171 third: burst-1794129151727605630, frame 00 (OCR returned 174)
+- 174 reviewed: burst-1794129171286816549, frame 09 (OCR returned 179)
+- 176 reviewed: burst-1794129197773918391, frame 00 (OCR returned 178)
+- 176 second: burst-1794129197773918391, frame 10 (OCR returned 116)
+- 190 reviewed: burst-1794129369953414754, frame 11 (OCR returned 191)
+- 200 reviewed: burst-1794129479786461847, frame 11 (OCR returned 120)
+- 201 reviewed: burst-1794129492970879854, frame 03 (OCR returned 204)
+- 206 reviewed: burst-1794129546023115296, frame 02 (OCR returned 115)
+- 211 reviewed: burst-1794129590050816260, frame 03 (OCR returned 121)
 - 174: burst-1794129171286816549
 - 215: burst-1794129633636975005
 - 279: burst-1794130258058210626
