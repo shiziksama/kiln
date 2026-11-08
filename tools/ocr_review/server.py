@@ -55,6 +55,8 @@ class ReviewServer(ThreadingHTTPServer):
         with sqlite3.connect(database) as db:
             db.execute('CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, decision TEXT NOT NULL, value INTEGER, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)')
             db.execute('CREATE TABLE IF NOT EXISTS ocr_attempts (id TEXT PRIMARY KEY, value REAL, status TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS removed_reviews (id TEXT NOT NULL, decision TEXT NOT NULL, value INTEGER, updated_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)')
+            db.execute('CREATE TABLE IF NOT EXISTS review_actions (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL)')
         super().__init__(address, Handler)
 
 
@@ -95,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        if self.path != '/api/review':
+        if self.path not in ('/api/review', '/api/undo'):
             return self.send_error(404)
         try:
             if self.headers.get_content_type() != 'application/json':
@@ -104,6 +106,19 @@ class Handler(BaseHTTPRequestHandler):
             if length <= 0 or length > 4096:
                 raise ValueError('invalid request length')
             data = json.loads(self.rfile.read(length))
+            if self.path == '/api/undo':
+                with sqlite3.connect(self.server.database) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    if 'id' in data:
+                        row = db.execute('SELECT id, decision, value, updated_at FROM reviews WHERE id=?', (data['id'],)).fetchone()
+                    else:
+                        row = db.execute('SELECT id, decision, value, updated_at FROM reviews ORDER BY COALESCE((SELECT MAX(seq) FROM review_actions WHERE review_actions.id=reviews.id), 0) DESC, updated_at DESC, rowid DESC LIMIT 1').fetchone()
+                    if row is None:
+                        return self.json(404, {'error': 'No review to undo'})
+                    db.execute('INSERT INTO removed_reviews(id, decision, value, updated_at) VALUES (?, ?, ?, ?)', row)
+                    db.execute('DELETE FROM reviews WHERE id=?', (row[0],))
+                    db.execute('DELETE FROM review_actions WHERE id=?', (row[0],))
+                return self.json(200, {'id': row[0]})
             item = self.server.by_id[data['id']]
             decision = data['decision']
             if decision not in ('accept', 'correct', 'unreadable'):
@@ -126,7 +141,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 value = None
             with sqlite3.connect(self.server.database) as db:
-                db.execute('INSERT INTO reviews(id, decision, value) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET decision=excluded.decision, value=excluded.value, updated_at=CURRENT_TIMESTAMP', (item['id'], decision, value))
+                db.execute("INSERT INTO reviews(id, decision, value, updated_at) VALUES (?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now')) ON CONFLICT(id) DO UPDATE SET decision=excluded.decision, value=excluded.value, updated_at=excluded.updated_at", (item['id'], decision, value))
+                db.execute('INSERT INTO review_actions(id) VALUES (?)', (item['id'],))
             return self.json(200, {'decision': decision, 'value': value})
         except (ValueError, TypeError, KeyError, json.JSONDecodeError):
             return self.json(400, {'error': 'Invalid review'})

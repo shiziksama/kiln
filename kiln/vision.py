@@ -123,14 +123,31 @@ def _read_with_tesseract(image: np.ndarray, channel: str | None = None, threshol
             # A lone green-mode reading is weak: prefer a blue result agreed
             # upon by two modes when it is available.
             blue = _read_with_tesseract(image, channel="blue", require_consensus=True)
+            if not blue:
+                blue = _read_with_tesseract(image, channel="blue", threshold=220, require_consensus=True)
+            if not blue:
+                blue = _read_with_tesseract(image, channel="green", threshold=190, require_consensus=True)
             if blue:
                 return blue
+        if channel == "blue" and threshold is None:
+            alternative = _read_with_tesseract(image, channel="blue", threshold=160, require_consensus=True)
+            if alternative:
+                return alternative
         return texts[value]
     if require_consensus:
         return ""
     if not votes and channel is None and os.getenv("KILN_OCR_CHANNEL", "green") == "green":
         # Do not override disagreements between complete green-channel readings.
-        return _read_with_tesseract(image, channel="blue")
+        blue = _read_with_tesseract(image, channel="blue")
+        if blue:
+            green = _read_with_tesseract(image, channel="green", threshold=190, require_consensus=True)
+            if green and green != blue:
+                blue_fixed = _read_with_tesseract(image, channel="blue", threshold=160, require_consensus=True)
+                if not blue_fixed:
+                    blue_fixed = _read_with_tesseract(image, channel="blue", threshold=220, require_consensus=True)
+                if blue_fixed == green:
+                    return green
+        return blue
     if not votes and channel == "blue" and threshold is None:
         # Some dim displays need a fixed threshold after Otsu fails.
         return _read_with_tesseract(image, channel="blue", threshold=100)

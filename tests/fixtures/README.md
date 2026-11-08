@@ -8,6 +8,13 @@ of the following capture:
 - 157 reviewed: burst-1794128949622623668, frame 10 (user corrected)
 - 158 edge: burst-1794128956934155938, frame 06
 - 163 edge: burst-1794129030285385607, frame 03
+- 170 misread: burst-1794129119074804057, frame 04 (OCR returned 174)
+- 170 second: burst-1794129119074804057, frame 09 (OCR returned 110)
+- 170 third: burst-1794129125572127330, frame 04 (OCR returned 110)
+- 170 fourth: burst-1794129125572127330, frame 08 (OCR returned 174)
+- 170 fifth: burst-1794129132182302089, frame 01
+- 171 reviewed: burst-1794129138522691419, frame 07 (OCR returned 174)
+- 171 second: burst-1794129145147419733, frame 03 (OCR returned 174)
 - 174: burst-1794129171286816549
 - 215: burst-1794129633636975005
 - 279: burst-1794130258058210626

@@ -12,7 +12,7 @@ FIXTURES = Path(__file__).parent / 'fixtures'
 
 class DisplayOCRTests(unittest.TestCase):
     def test_reviewed_archived_displays(self):
-        for name, value in (('156-reviewed', 156), ('157-reviewed', 157), ('163-edge', 163)):
+        for name, value in (('156-reviewed', 156), ('157-reviewed', 157), ('163-edge', 163), ('170-misread', 170), ('170-second', 170), ('170-third', 170), ('170-fourth', 170), ('170-fifth', 170), ('171-reviewed', 171), ('171-second', 171)):
             with self.subTest(name=name), patch.dict('os.environ', {'KILN_OCR_CHANNEL': 'green'}):
                 display = cv2.imread(str(FIXTURES / f'display-{name}.png'))
                 self.assertEqual(read_digits_temperature(display[2:-2, 2:-2]), value)

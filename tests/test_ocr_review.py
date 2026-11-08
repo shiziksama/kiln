@@ -57,6 +57,16 @@ class ReviewServerTests(unittest.TestCase):
                     save({'id': items[1]['id'], 'decision': 'accept'})
                 with self.assertRaises(HTTPError):
                     save({'id': items[0]['id'], 'decision': 'correct', 'value': 1000})
+                def undo(payload):
+                    req = Request(base + '/api/undo', json.dumps(payload).encode(), {'Content-Type': 'application/json'})
+                    with urlopen(req) as response:
+                        return json.load(response)
+                self.assertEqual(undo({})['id'], items[0]['id'])
+                self.assertIsNone(get()[0]['review'])
+                self.assertEqual(undo({'id': items[2]['id']})['id'], items[2]['id'])
+                self.assertIsNone(get()[2]['review'])
+                save({'id': items[0]['id'], 'decision': 'accept', 'value': 26})
+                save({'id': items[2]['id'], 'decision': 'correct', 'value': 27})
             finally:
                 server.shutdown()
                 server.server_close()
