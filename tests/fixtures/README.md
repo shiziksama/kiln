@@ -27,7 +27,9 @@ of the following capture:
 - 174: burst-1794129171286816549
 - 215: burst-1794129633636975005
 - 279: burst-1794130258058210626
-- 412: burst-1794131723460712863 (known incorrect OCR result: 912)
+- 412: burst-1794131723460712863 (previous OCR result: 912)
+- 340 reviewed: burst-1794130857759124431, frame 03 (user corrected)
+- 346 reviewed: burst-1794130928526374000, frame 10 (user corrected)
 
 To add a regression case, copy a crop, verify the displayed number visually,
 record its source here, and add its expected result to `test_vision.py`.

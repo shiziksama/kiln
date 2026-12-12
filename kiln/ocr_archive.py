@@ -35,6 +35,7 @@ class OCRArchive:
                 'settings': {name: os.getenv(name, default) for name, default in (
                     ('KILN_AUTO_DISPLAY', '1'), ('KILN_OCR_CHANNEL', 'green'),
                     ('KILN_OCR_DIGITS', '3'),
+                    ('KILN_SSOCR_ENABLED', '1'), ('KILN_SSOCR_PATH', 'ssocr'),
                 )},
             }
             files = {}

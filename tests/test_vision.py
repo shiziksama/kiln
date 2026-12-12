@@ -1,11 +1,11 @@
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import cv2
 import numpy as np
 
-from kiln.vision import _read_with_tesseract, read_digits_temperature, read_kiln_temperature
+from kiln.vision import _read_with_tesseract, read_digits_temperature, read_kiln_temperature, read_segment_digits
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -53,10 +53,51 @@ class DisplayOCRTests(unittest.TestCase):
             with patch('kiln.vision._run_tesseract', side_effect=outputs):
                 self.assertEqual(_read_with_tesseract(image), '')
 
-    @unittest.expectedFailure
     def test_known_incorrect_reading_412(self):
         display = cv2.imread(str(FIXTURES / 'display-412.png'))
         self.assertEqual(read_digits_temperature(display[2:-2, 2:-2]), 412)
+
+    def test_reviewed_high_temperature_displays(self):
+        for value in (340, 346):
+            with self.subTest(value=value), patch.dict('os.environ', {'KILN_OCR_CHANNEL': 'green'}):
+                display = cv2.imread(str(FIXTURES / f'display-{value}-reviewed.png'))
+                self.assertEqual(read_digits_temperature(display[2:-2, 2:-2]), value)
+
+    def test_alternative_requires_agreement_between_channels(self):
+        image = np.zeros((5, 5, 3), np.uint8)
+        for green, expected in (('412', 412), ('912', 912), ('', 912)):
+            with self.subTest(green=green), patch.dict('os.environ', {'KILN_OCR_CHANNEL': 'green', 'KILN_SSOCR_ENABLED': '0'}), \
+                    patch('kiln.vision._read_with_tesseract', side_effect=['912', '412', green]):
+                self.assertEqual(read_digits_temperature(image), expected)
+
+    def test_segment_result_and_fallback_to_tesseract(self):
+        image = np.zeros((5, 5, 3), np.uint8)
+        with patch.dict('os.environ', {'KILN_SSOCR_ENABLED': '1', 'KILN_OCR_CHANNEL': 'blue'}), \
+                patch('kiln.vision._find_ssocr', return_value='/ssocr'), \
+                patch('kiln.vision.read_segment_digits', side_effect=['025', '']), \
+                patch('kiln.vision._read_with_tesseract', return_value='026') as tesseract:
+            self.assertEqual(read_digits_temperature(image), 25)
+            tesseract.assert_not_called()
+            self.assertEqual(read_digits_temperature(image), 26)
+            tesseract.assert_called_once()
+
+    def test_segment_thresholds_must_not_conflict(self):
+        image = np.zeros((5, 5, 3), np.uint8)
+        for second, expected in (('123', '123'), ('124', ''), ('', '123')):
+            outputs = [Mock(returncode=0, stdout='123', stderr=''),
+                       Mock(returncode=0 if second else 1, stdout=second, stderr='')]
+            with self.subTest(second=second), patch('kiln.vision.subprocess.run', side_effect=outputs):
+                self.assertEqual(read_segment_digits(image, '/ssocr'), expected)
+
+    def test_missing_or_broken_ssocr_falls_back(self):
+        image = np.zeros((5, 5, 3), np.uint8)
+        with patch.dict('os.environ', {'KILN_SSOCR_ENABLED': '1', 'KILN_OCR_CHANNEL': 'blue'}), \
+                patch('kiln.vision._find_ssocr', return_value=None), \
+                patch('kiln.vision._read_with_tesseract', return_value='026'):
+            self.assertEqual(read_digits_temperature(image), 26)
+        with patch('kiln.vision.subprocess.run', side_effect=OSError('unavailable')), \
+                self.assertLogs('kiln.vision', level='WARNING'):
+            self.assertEqual(read_segment_digits(image, '/ssocr'), '')
 
     def test_all_digit_shapes_and_mixed_numbers(self):
         # Synthetic OCR fixtures exercise every numeral; this is not a decoder.

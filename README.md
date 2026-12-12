@@ -110,7 +110,7 @@ KILN_CAMERA_BACKEND=v4l2 KILN_CAMERA_FOURCC=MJPG KILN_CAMERA_WIDTH=1280 KILN_CAM
 ## Display Calibration
 
 The red display panel is located automatically by default, so small camera
-movements do not invalidate the crop. Digits are read by Tesseract. To disable
+movements do not invalidate the crop. Digits are read with ssocr and Tesseract. To disable
 automatic location and use manual coordinates:
 
 ```bash
@@ -126,7 +126,17 @@ The dashboard shows the latest display crop so the ROI can be checked visually.
 
 ## Camera and Tesseract experiments
 
-Recognition uses Tesseract only, with the bundled display font model, a digit
+Install `ssocr` and Tesseract on the collector (Debian/Ubuntu:
+`sudo apt install ssocr tesseract-ocr`). For three-digit readings, ssocr first
+examines the green channel at threshold 190 and, if that produces a complete
+reading, checks it against an Otsu-thresholded image. If the two complete
+readings disagree, or ssocr cannot produce a complete result, the collector
+uses Tesseract. A missing or failed ssocr is logged and also falls back to
+Tesseract. Set `KILN_SSOCR_ENABLED=0` to disable ssocr, or set
+`KILN_SSOCR_PATH` to use a non-default executable. Other digit counts use
+Tesseract only. The burst still needs a strict majority before publishing.
+
+Tesseract uses the bundled display font model, a digit
 whitelist, and PSM 7, 13 and 8. Complete results are compared across modes.
 Model provenance and license are in `models/tessdata/README.md`. The
 input is enlarged 4x, thresholded with Otsu, and inverted to dark digits on a
@@ -139,6 +149,10 @@ The collector requires a strict majority over a burst of 12 frames. Each result
 must contain all three digits, including leading zeros (`KILN_OCR_DIGITS=3`).
 The supported temperature range is 0..999°C. A plausible result from one frame
 is not proof of accuracy; validate at other displayed temperatures.
+For the default green channel, an initial reading can be corrected when both
+green at threshold 190 and blue at threshold 160 agree on a
+different complete reading. These checks add OCR calls and may increase cycle
+time; agreement is not proof that a reading is correct.
 
 Capture eight frames and save each full frame, display crop, processed channel
 images, raw Tesseract text, and `report.json` locally (no sensor reads or uploads):
@@ -274,8 +288,31 @@ Compare the current OCR implementation against the labeled images with:
 
 This writes `data/ocr-review/check-results.json` with per-image results and
 counts of correct, incorrect, unrecognized, unreadable, and unreviewed items.
+If `ssocr` is installed, the same report also compares its three-digit
+seven-segment readings and the collector's ssocr-then-Tesseract combination.
+It reports corrected and regressed readings against the labels. The report
+shows `segments.status` as `unavailable` if ssocr is not
+installed; use `--ssocr /path/to/ssocr` to select an executable or
+`--no-segments` to skip it explicitly. On Debian/Ubuntu ssocr is available as
+the `ssocr` package.
 Unreviewed and unreadable items are not treated as passing tests. The command
 returns status 2 while any items remain unreviewed, and status 1 on OCR errors.
 The check
 requires OpenCV and Tesseract, like the collector. Stored crop geometry is used
 for archived display crops; full-frame snapshots use current display detection.
+
+To evaluate an alternative seven-segment reader without changing collector
+behavior or the review database, install `ssocr` separately and run:
+
+```bash
+.venv/bin/python tools/ocr_review/check_segments.py
+```
+
+This comparison uses the same ssocr processing as the collector. It writes
+`data/ocr-review/segments-results.json`; snapshots and
+images without usable crop geometry are skipped. The results are not an
+independent accuracy estimate: reviewed frames include correlated frames from
+the same bursts, and some labels were confirmed against OCR suggestions.
+Add `--compare-tesseract` to rerun the current OCR on frames recognized by
+ssocr and report disagreements, corrections, and regressions. Other frames
+would keep the current OCR result if ssocr were used as a first attempt.

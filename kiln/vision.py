@@ -1,8 +1,11 @@
 import os
 import re
+import logging
+import shutil
 import subprocess
 import tempfile
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -19,6 +22,8 @@ def read_kiln_temperature(
     crop_path: Path | None = None,
     display_roi: tuple[int, int, int, int] = DEFAULT_DISPLAY_ROI,
     digits_roi: tuple[int, int, int, int] = DEFAULT_DIGITS_ROI,
+    *,
+    use_segments: bool = True,
 ) -> float | None:
     display, digits = extract_display(frame, display_roi, digits_roi)
     if display.size == 0:
@@ -27,20 +32,75 @@ def read_kiln_temperature(
         crop_path.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(crop_path), display)
 
-    return read_digits_temperature(digits)
+    return read_digits_temperature(digits, use_segments=use_segments)
 
 
-def read_digits_temperature(digits: np.ndarray) -> float | None:
+def read_digits_temperature(digits: np.ndarray, *, use_segments: bool = True) -> float | None:
     if digits.size == 0:
         return None
+    expected_digits = int(os.getenv("KILN_OCR_DIGITS", "3"))
+    if use_segments and expected_digits == 3 and os.getenv('KILN_SSOCR_ENABLED', '1') == '1':
+        executable = _find_ssocr(os.getenv('KILN_SSOCR_PATH', 'ssocr'))
+        if executable:
+            text = read_segment_digits(digits, executable)
+            if text:
+                return _parse_number(text)
     text = _read_with_tesseract(digits)
+    # Agreement across page segmentation modes can still be a systematic
+    # misreading. Allow two differently processed channels to corroborate an
+    # alternative, but never replace a result with a single channel's guess.
+    if text and os.getenv("KILN_OCR_CHANNEL", "green") == "green":
+        blue = _read_with_tesseract(digits, channel="blue", threshold=160, require_consensus=True)
+        if blue and _parse_number(blue) != _parse_number(text):
+            green = _read_with_tesseract(digits, channel="green", threshold=190, require_consensus=True)
+            if green and _parse_number(green) == _parse_number(blue):
+                text = blue
     # All three positions must be read, including leading zeroes. A truncated
     # result such as '02' from '025' must never become a temperature of 2.
-    expected_digits = int(os.getenv("KILN_OCR_DIGITS", "3"))
     if len(text.replace(".", "")) != expected_digits:
         return None
     value = _parse_number(text)
     return value if _is_plausible_temperature(value) else None
+
+
+@lru_cache(maxsize=8)
+def _find_ssocr(name: str) -> str | None:
+    executable = shutil.which(name)
+    if not executable:
+        logging.getLogger(__name__).warning('ssocr not found; using Tesseract only')
+    return executable
+
+
+def read_segment_digits(image: np.ndarray, executable: str, *, strict: bool = False) -> str:
+    """Read three digits; reject contradictory threshold variants."""
+    def read(threshold):
+        processed = _prepare_for_ocr(image, 'green', threshold)
+        with tempfile.NamedTemporaryFile(suffix='.png') as src:
+            if not cv2.imwrite(src.name, processed):
+                raise OSError('Cannot write ssocr input image')
+            result = subprocess.run([executable, '-d', '3', '-C', src.name],
+                                    capture_output=True, text=True, timeout=3, check=False)
+        if result.returncode not in (0, 1, 2):
+            raise RuntimeError(f'ssocr failed ({result.returncode}): {result.stderr.strip()}')
+        text = result.stdout.strip()
+        return text if result.returncode == 0 and re.fullmatch(r'[0-9]{3}', text) else ''
+
+    try:
+        fixed = read(190)
+        if not fixed:
+            return ''
+        otsu = read(None)
+        return fixed if not otsu or otsu == fixed else ''
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        if strict:
+            raise
+        _warn_ssocr_failure(str(error))
+        return ''
+
+
+@lru_cache(maxsize=8)
+def _warn_ssocr_failure(message: str) -> None:
+    logging.getLogger(__name__).warning('ssocr failed; using Tesseract: %s', message)
 
 
 def crop_display(
