@@ -2,6 +2,11 @@ These display crops are from the local OCR archive. The numbers in the file
 names were checked visually, not copied from the OCR result. Each is frame 00
 of the following capture:
 
+The full-frame fixture `full-frame-051-dark.png` is the unchanged minute snapshot
+from `burst-1797175114145452864` (2026-12-13 17:18:34 Europe/Kyiv).
+The user confirmed the displayed value `051`. It covers locating luminous
+digits when the red panel is invisible, before running OCR.
+
 - 156: burst-1794128936096766256
 - 156 dim: burst-1794128936096766256, frame 09
 - 156 reviewed: burst-1794128936096766256, frame 01 (user corrected)

@@ -5,7 +5,7 @@ from unittest.mock import patch, Mock
 import cv2
 import numpy as np
 
-from kiln.vision import _read_with_tesseract, read_digits_temperature, read_kiln_temperature, read_segment_digits
+from kiln.vision import _read_with_tesseract, find_display_roi, read_digits_temperature, read_kiln_temperature, read_segment_digits
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -46,6 +46,32 @@ class DisplayOCRTests(unittest.TestCase):
 
     def test_no_display_has_no_temperature(self):
         self.assertIsNone(read_kiln_temperature(np.zeros((720, 1280, 3), np.uint8)))
+
+    def test_dark_full_frame_locates_and_reads_051(self):
+        frame = cv2.imread(str(FIXTURES / 'full-frame-051-dark.png'))
+        with patch.dict('os.environ', {'KILN_AUTO_DISPLAY': '1', 'KILN_OCR_DIGITS': '3', 'KILN_OCR_CHANNEL': 'green'}):
+            roi = find_display_roi(frame)
+            self.assertIsNotNone(roi)
+            x, y, w, h = roi
+            self.assertLessEqual(x, 602)
+            self.assertLessEqual(y, 262)
+            self.assertGreaterEqual(x + w, 675)
+            self.assertGreaterEqual(y + h, 294)
+            self.assertLess(y + h, 315)  # Status LEDs below the digits stay outside.
+            self.assertEqual(read_kiln_temperature(frame), 51)
+
+            shifted = np.zeros_like(frame)
+            shifted[400:440, 800:890] = frame[258:298, 595:685]
+            self.assertEqual(read_kiln_temperature(shifted), 51)
+
+    def test_dark_status_leds_and_incomplete_row_are_not_a_display(self):
+        frame = cv2.imread(str(FIXTURES / 'full-frame-051-dark.png'))
+        with patch.dict('os.environ', {'KILN_AUTO_DISPLAY': '1', 'KILN_OCR_DIGITS': '3'}):
+            # Keep the status LEDs and two visible digits, then LEDs alone.
+            frame[250:300, 655:685] = 0
+            self.assertIsNone(find_display_roi(frame))
+            frame[250:300, 595:685] = 0
+            self.assertIsNone(read_kiln_temperature(frame))
 
     def test_truncated_and_disagreeing_results_are_rejected(self):
         image = cv2.imread(str(FIXTURES / 'display-156.png'))

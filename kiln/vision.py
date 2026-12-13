@@ -120,7 +120,7 @@ def crop_digits(
 def find_display_roi(
     frame: np.ndarray, expected_roi=DEFAULT_DISPLAY_ROI,
 ) -> tuple[int, int, int, int] | None:
-    """Locate the red display cover; digit recognition remains in Tesseract."""
+    """Locate the red cover, or aligned luminous digits in a dark scene."""
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, (0, 80, 100), (15, 255, 255))
     mask |= cv2.inRange(hsv, (165, 80, 100), (180, 255, 255))
@@ -133,7 +133,7 @@ def find_display_roi(
         if w >= 32 and h >= 15 and 1.5 < w / h < 4 and area > 300 and area / (w * h) > 0.4:
             candidates.append((area, (x, y, w, h)))
     if not candidates:
-        return None
+        return _find_luminous_display_roi(frame, expected_roi)
     ex, ey, ew, eh = expected_roi
     center_x, center_y = ex + ew / 2, ey + eh / 2
     # Red objects elsewhere in the workshop can be larger than the display.
@@ -142,6 +142,49 @@ def find_display_roi(
         (item[1][0] + item[1][2] / 2 - center_x) ** 2
         + (item[1][1] + item[1][3] / 2 - center_y) ** 2
     ))[1]
+
+
+def _find_luminous_display_roi(frame, expected_roi):
+    # In darkness the cover disappears, while the digit cores remain bright.
+    # Restrict this fallback to dark scenes and a row of complete digit-sized
+    # components so nearby status LEDs cannot become a display on their own.
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    if np.mean(gray > 60) > 0.15:
+        return None
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (0, 80, 100), (90, 255, 255))
+    mask &= cv2.inRange(frame[:, :, 1], 140, 255)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    components = [tuple(map(int, s[:4])) for s in stats[1:]
+                  if s[3] >= 15 and 0.12 <= s[2] / s[3] <= 1.0
+                  and s[4] >= max(20, s[2] * s[3] * 0.15)]
+    count = int(os.getenv('KILN_OCR_DIGITS', '3'))
+    if count < 2 or len(components) < count:
+        return None
+    candidates = set()
+    for _, y, _, h in components:
+        row = sorted((c for c in components
+                      if 0.7 * h <= c[3] <= h / 0.7
+                      and abs(c[1] + c[3] / 2 - y - h / 2) <= 0.2 * h))
+        for i in range(len(row) - count + 1):
+            group = row[i:i + count]
+            height = max(c[3] for c in group)
+            if any(not 0 <= b[0] - a[0] - a[2] <= height
+                   for a, b in zip(group, group[1:])):
+                continue
+            x0, y0 = min(c[0] for c in group), min(c[1] for c in group)
+            x1, y1 = max(c[0] + c[2] for c in group), max(c[1] + c[3] for c in group)
+            if not 0.5 * count <= (x1 - x0) / (y1 - y0) <= 1.5 * count:
+                continue
+            pad = max(4, round(height * 0.12))
+            left, top = max(0, x0 - pad), max(0, y0 - pad)
+            right, bottom = min(frame.shape[1], x1 + pad), min(frame.shape[0], y1 + pad)
+            candidates.add((left, top, right - left, bottom - top))
+    ex, ey, ew, eh = expected_roi
+    return min(candidates, key=lambda r: (
+        (r[0] + r[2] / 2 - ex - ew / 2) ** 2
+        + (r[1] + r[3] / 2 - ey - eh / 2) ** 2, r
+    ), default=None)
 
 
 def extract_display(frame, display_roi=DEFAULT_DISPLAY_ROI, digits_roi=DEFAULT_DIGITS_ROI):

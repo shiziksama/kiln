@@ -110,7 +110,10 @@ KILN_CAMERA_BACKEND=v4l2 KILN_CAMERA_FOURCC=MJPG KILN_CAMERA_WIDTH=1280 KILN_CAM
 ## Display Calibration
 
 The red display panel is located automatically by default, so small camera
-movements do not invalidate the crop. Digits are read with ssocr and Tesseract. To disable
+movements do not invalidate the crop. If no red panel is found in a dark scene,
+the locator also looks for an aligned row of bright warm-colored digit cores,
+requiring the configured digit count and excluding isolated status LEDs.
+Digits are read with ssocr and Tesseract. To disable
 automatic location and use manual coordinates:
 
 ```bash
